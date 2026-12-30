@@ -36,6 +36,14 @@ public enum WoowahanTechJobCodeType {
     CS("CS", "BA007028"),
     PA("PA", "BA007064"),
     PM("PM", "BA007014"),
+    INFRA("인프라", "BA007009"),
+    MD("MD", "BA007020"),
+    STRATEGY("전략기획", "BA007023"),
+    BUSINESS_DEV("사업개발/운영", "BA007060"),
+    SCM("SCM", "BA007073"),
+    SALES_MANAGEMENT("영업관리", "BA007075"),
+    MARKETING2("마케팅", "BA007076"),
+    MANAGEMENT("경영관리", "BA007077"),
     ;
 
     private final String korean;

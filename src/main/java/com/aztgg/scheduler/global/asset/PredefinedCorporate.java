@@ -114,6 +114,7 @@ public enum PredefinedCorporate {
     KRAFTON_LUDO("LudoRobotics", PredefinedCompany.KRAFTON, "Ludo Robotics"),
     KRAFTON_LOONSHOTGAMES("LoonshotGames", PredefinedCompany.KRAFTON, "Loonshot Games"),
     KRAFTON_9B("9BStudio", PredefinedCompany.KRAFTON, "9B Studio"),
+    KRAFTON_OLIVETREE("OliveTreeGames", PredefinedCompany.KRAFTON, "올리브트리게임즈"),
 
     // 두나무
     DUNAMU("DUNAMU", PredefinedCompany.DUNAMU, "두나무"),
@@ -133,10 +134,16 @@ public enum PredefinedCorporate {
     private final PredefinedCompany parent; // 모회사
     private final String korean;
 
+    /**
+     * 스크랩 소스마다 법인명 표기(대소문자, 앞뒤 공백)가 달라질 수 있어 정규화 후 비교한다.
+     */
     public static PredefinedCorporate fromId(String id) {
-        for (var value : values()) {
-            if (value.id.equals(id)) {
-                return value;
+        if (id != null) {
+            String normalized = id.trim();
+            for (var value : values()) {
+                if (value.id.equalsIgnoreCase(normalized)) {
+                    return value;
+                }
             }
         }
         AppLogger.warnLog("invalid predefined corp id, origin = " + id);
