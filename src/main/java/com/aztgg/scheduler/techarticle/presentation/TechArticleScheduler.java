@@ -20,7 +20,7 @@ public class TechArticleScheduler {
     @Value("${aztgg.donotnotice:false}")
     private boolean doNotCollect;
 
-    @Scheduled(fixedDelay = 6 * 60 * 60 * 1000)
+    @Scheduled(cron = "0 0 8 * * *", zone = "Asia/Seoul")
     public void collectTechArticles() {
         if (doNotCollect) {
             AppLogger.debugLog("aztgg.donotnotice = true");
