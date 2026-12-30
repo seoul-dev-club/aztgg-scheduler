@@ -5,16 +5,9 @@ import com.aztgg.scheduler.global.logging.AppLogger;
 import com.aztgg.scheduler.recruitmentnotice.domain.scraper.Scraper;
 import com.aztgg.scheduler.recruitmentnotice.domain.scraper.dto.RecruitmentNoticeDto;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import org.openqa.selenium.By;
-import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.WebElement;
-import org.openqa.selenium.chrome.ChromeDriver;
-import org.openqa.selenium.chrome.ChromeOptions;
-import org.openqa.selenium.support.ui.WebDriverWait;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -23,7 +16,6 @@ import java.util.stream.Collectors;
 
 public class MolocoNoticesScraper implements Scraper<List<RecruitmentNoticeDto>> {
 
-    private static final String MOLOCO_CAREERS_URL = "https://www.moloco.com/ko/open-positions";
     private final RestClient molocoCareersPublicRestClient;
 
     public MolocoNoticesScraper(RestClient molocoCareersPublicRestClient) {
@@ -38,11 +30,10 @@ public class MolocoNoticesScraper implements Scraper<List<RecruitmentNoticeDto>>
     public List<RecruitmentNoticeDto> scrap() throws IOException {
         try {
             AppLogger.infoLog("Starting to scrape Moloco job postings");
-            
-            // 먼저 카테고리 정보를 크롤링
-            Map<String, String> jobCategories = scrapeJobCategories();
-            AppLogger.infoLog("Scraped categories: {}", jobCategories);
-            
+
+            // Greenhouse 부서 정보로 카테고리 매핑 (jobId -> 부서명)
+            Map<Long, Set<String>> jobCategories = fetchJobCategories();
+
             // API에서 job 정보를 가져옴
             MolocoJobsApiResponseDto response = molocoCareersPublicRestClient.get()
                     .uri("/jobs?content=false")
@@ -67,80 +58,42 @@ public class MolocoNoticesScraper implements Scraper<List<RecruitmentNoticeDto>>
         }
     }
 
-    private Map<String, String> scrapeJobCategories() {
-        WebDriver driver = null;
+    private Map<Long, Set<String>> fetchJobCategories() {
         try {
-            ChromeOptions options = new ChromeOptions();
-            options.addArguments("--headless=new");
-            options.addArguments("--no-sandbox");
-            options.addArguments("--disable-dev-shm-usage");
-            options.addArguments("--window-size=1920,1080");
-            options.addArguments("--disable-gpu");
-            options.addArguments("--remote-allow-origins=*");
-            
-            driver = new ChromeDriver(options);
-            driver.get(MOLOCO_CAREERS_URL);
-            
-            // 페이지가 로드될 때까지 대기
-            WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
-            wait.until(d -> d.findElement(By.cssSelector("div[class*='job-departments-section']")));
-            
-            // 잠시 대기하여 동적 콘텐츠가 모두 로드되도록 함
-            Thread.sleep(2000);
-            
-            Map<String, String> categories = new HashMap<>();
-            
-            // 각 부서 섹션의 카테고리 정보 추출
-            List<WebElement> sections = driver.findElements(By.cssSelector("div[class*='job-departments-section']"));
-            for (WebElement section : sections) {
-                try {
-                    WebElement categoryElement = section.findElement(By.cssSelector("h4"));
-                    if (categoryElement != null) {
-                        String category = categoryElement.getText().trim();
-                        if (!category.isEmpty()) {
-                            // 해당 섹션의 모든 job 링크를 찾아서 카테고리와 매핑
-                            List<WebElement> jobLinks = section.findElements(By.cssSelector("a[href*='/jobs/']"));
-                            for (WebElement jobLink : jobLinks) {
-                                String jobUrl = jobLink.getAttribute("href");
-                                if (jobUrl != null && !jobUrl.isEmpty()) {
-                                    categories.put(jobUrl, category);
-                                    AppLogger.debugLog("Mapped job URL {} to category {}", jobUrl, category);
-                                }
-                            }
-                        }
-                    }
-                } catch (Exception e) {
-                    AppLogger.warnLog("Failed to extract category from section: {}", e.getMessage());
+            MolocoDepartmentsApiResponseDto response = molocoCareersPublicRestClient.get()
+                    .uri("/departments")
+                    .retrieve()
+                    .body(MolocoDepartmentsApiResponseDto.class);
+
+            Map<Long, Set<String>> categories = new HashMap<>();
+            if (response == null || response.departments() == null) {
+                return categories;
+            }
+
+            for (DepartmentDto department : response.departments()) {
+                if (department.name() == null || department.name().isBlank() || department.jobs() == null) {
+                    continue;
+                }
+                String category = department.name().trim();
+                for (DepartmentJobDto job : department.jobs()) {
+                    categories.computeIfAbsent(job.id(), k -> new HashSet<>()).add(category);
                 }
             }
-            
-            AppLogger.infoLog("Successfully scraped {} job categories from Moloco website", categories.size());
             return categories;
-            
         } catch (Exception e) {
-            AppLogger.warnLog("Failed to scrape job categories from Moloco website: {}", e.getMessage());
+            AppLogger.warnLog("Failed to fetch job departments from Moloco API: {}", e.getMessage());
             return Collections.emptyMap();
-        } finally {
-            if (driver != null) {
-                driver.quit();
-            }
         }
     }
 
-    private RecruitmentNoticeDto convertToRecruitmentNotice(MolocoJobDto job, Map<String, String> jobCategories) {
-        LocalDateTime startAt = job.firstPublished() != null ? 
+    private RecruitmentNoticeDto convertToRecruitmentNotice(MolocoJobDto job, Map<Long, Set<String>> jobCategories) {
+        LocalDateTime startAt = job.firstPublished() != null ?
             job.firstPublished().atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime() : null;
-        LocalDateTime endAt = job.updatedAt() != null ? 
+        LocalDateTime endAt = job.updatedAt() != null ?
             job.updatedAt().atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime() : null;
-            
-        Set<String> categories = new HashSet<>();
-        
-        // job URL을 키로 사용하여 카테고리 매핑
-        String category = jobCategories.get(job.absoluteUrl());
-        if (category != null && !category.isEmpty()) {
-            categories.add(category);
-        }
-            
+
+        Set<String> categories = new HashSet<>(jobCategories.getOrDefault(job.id(), Set.of()));
+
         return RecruitmentNoticeDto.builder()
                 .jobOfferTitle(job.title())
                 .url(job.absoluteUrl())
@@ -166,4 +119,10 @@ public class MolocoNoticesScraper implements Scraper<List<RecruitmentNoticeDto>>
     ) {}
 
     private record LocationDto(String name) {}
+
+    private record MolocoDepartmentsApiResponseDto(List<DepartmentDto> departments) {}
+
+    private record DepartmentDto(Long id, String name, List<DepartmentJobDto> jobs) {}
+
+    private record DepartmentJobDto(Long id) {}
 }

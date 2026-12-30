@@ -46,7 +46,7 @@ public class KakaoBankNoticesScraper implements Scraper<List<RecruitmentNoticeDt
 
     private KakaoBankApiResponseDto response(int page) {
         return kakaoBankCareersPublicRestClient.post()
-                .uri(uriBuilder -> uriBuilder.path("/recruits")
+                .uri(uriBuilder -> uriBuilder.path("/notices/search")
                         .build())
                 .body(Map.of("pageNumber", page, "pageSize", 100))
                 .retrieve()
